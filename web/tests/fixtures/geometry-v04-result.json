@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "0.4-fills",
+  "snapshotId": "synthetic-geometry-v03",
+  "placements": [
+    {
+      "targetId": "e003",
+      "position": [
+        255,
+        135
+      ],
+      "leader": [
+        [
+          195,
+          107
+        ],
+        [
+          252,
+          136.5
+        ],
+        [
+          255,
+          136.5
+        ]
+      ]
+    }
+  ]
+}
