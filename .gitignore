@@ -13,3 +13,11 @@ dist/
 
 # Confidential assignment data (must not be published)
 data/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Generated results (derived from confidential data)
+results/
