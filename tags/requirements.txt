@@ -1,3 +1,7 @@
 numpy>=1.24
 shapely>=2.0
-matplotlib>=3.7
+langchain>=0.3,<0.4
+langchain-core>=0.3,<0.4
+# provider package for the default model (openai:...); for another provider install its
+# LangChain package instead, e.g. langchain-anthropic, langchain-google-genai, langchain-ollama
+langchain-openai>=0.3,<0.4
