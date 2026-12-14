@@ -40,7 +40,8 @@ viewport and never crosses another leader or passes through another tag.
 What you decide is readability:
 - keep the tag close to its element
 - avoid leaders crossing unrelated geometry when an alternative exists
-- straight leader or one bend; a horizontal landing into a left/right tag side reads best
+- an angled leader with one bend and a short horizontal landing into a left/right side
+  (route 'shoulder') reads best; avoid straight leaders
 - line tags up with nearby_tags (same left or right edge, rows one tag height + 0.5 mm
   apart) so parallel runs get a tidy column in the same order as the elements
 - untagged_neighbours will be tagged after you: keep the order of their anchors and

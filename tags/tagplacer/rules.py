@@ -16,7 +16,7 @@ HARD rules (a placement that breaks one is rejected by Board.check):
 SOFT rules (scored, reported as warnings, never block a placement):
   S1  short leader
   S2  few crossings of unrelated drawing geometry
-  S3  straight or one bend; orthogonal segments
+  S3  angled leader with a short landing (one bend); a straight leader reads worse
   S4  horizontal landing into a left/right tag side
   S5  some clearance between the tag and drawing geometry
   S6  alignment with nearby tags (shared left or right edge -> tidy columns)
@@ -39,31 +39,18 @@ TAG_GAP = 0.5              # H5: minimum gap between two new tags, mm
 CLEARANCE = 0.5            # S5: preferred free margin around a tag, mm
 START_TRIM = 0.05          # leader contact with geometry this close to its start is expected
 MAX_LEADER_POINTS = 32
+LANDING = 2.0            # mm, horizontal (or vertical) end piece of a shoulder leader
 ALIGN_TOL = 0.05           # S6: edges closer than this count as aligned, mm
 ALIGN_RADIUS = 40.0        # S6: only tags this close are considered neighbours, mm
 
 # Soft score weights (lower score = better). Leader length is in mm.
 W_LENGTH = 1.0
 W_CROSSING = 15.0
-W_BEND = 3.0
-W_DIAGONAL = 1.5
+W_STRAIGHT = 4.0         # a leader without a bend
+W_EXTRA_BEND = 3.0       # every bend after the first
 W_NOT_HORIZONTAL_LANDING = 2.0
 W_TIGHT = 2.0
 W_ALIGNED = -4.0
-
-
-def tag_rect_from_attach(attach: Point, side: str, w: float, h: float) -> Rect:
-    """Rectangle whose `side` midpoint is `attach`."""
-    x, y = attach
-    if side == "left":
-        return (x, y - h / 2, x + w, y + h / 2)
-    if side == "right":
-        return (x - w, y - h / 2, x, y + h / 2)
-    if side == "bottom":
-        return (x - w / 2, y, x + w / 2, y + h)
-    if side == "top":
-        return (x - w / 2, y - h, x + w / 2, y)
-    raise ValueError(f"unknown side {side!r}")
 
 
 def side_midpoint(rect: Rect, side: str) -> Point:
@@ -107,16 +94,21 @@ def build_leader(start: Point, end: Point, side: str, route: str = "straight") -
     """Leader from `start` (on the target) to `end` (tag side midpoint).
 
     route="straight": one segment.
-    route="elbow":    one bend, last segment perpendicular to the tag side
-                      (horizontal into left/right sides, vertical into top/bottom).
+    route="elbow":    right-angle bend, last segment perpendicular to the tag side.
+    route="shoulder": angled segment, then a short LANDING into the tag side
+                      (the usual drafting style).
     """
     if route == "elbow":
         corner = (start[0], end[1]) if side in ("left", "right") else (end[0], start[1])
         pts = [start, corner, end]
+    elif route == "shoulder":
+        dx, dy = {"left": (-LANDING, 0), "right": (LANDING, 0),
+                  "bottom": (0, -LANDING), "top": (0, LANDING)}[side]
+        pts = [start, (end[0] + dx, end[1] + dy), end]
     elif route == "straight":
         pts = [start, end]
     else:
-        raise ValueError(f"unknown route {route!r} (use 'straight' or 'elbow')")
+        raise ValueError(f"unknown route {route!r} (use 'straight', 'elbow' or 'shoulder')")
     # drop consecutive duplicates (e.g. an elbow whose corner coincides with an end)
     out: List[Point] = []
     for p in pts:
@@ -127,30 +119,23 @@ def build_leader(start: Point, end: Point, side: str, route: str = "straight") -
 
 
 def leader_shape_metrics(leader: Sequence[Point], side: str):
-    """(length, bends, diagonal segments, horizontal landing?)."""
+    """(length, bends, landing perpendicular to the tag side?)."""
     length = sum(math.dist(leader[i], leader[i + 1]) for i in range(len(leader) - 1))
     bends = max(0, len(leader) - 2)
-    diagonal = 0
-    for i in range(len(leader) - 1):
-        dx = abs(leader[i + 1][0] - leader[i][0])
-        dy = abs(leader[i + 1][1] - leader[i][1])
-        if dx > TOL and dy > TOL:
-            diagonal += 1
     last_dx = abs(leader[-1][0] - leader[-2][0])
     last_dy = abs(leader[-1][1] - leader[-2][1])
     if side in ("left", "right"):
         good_landing = last_dy <= TOL
     else:
         good_landing = last_dx <= TOL
-    return length, bends, diagonal, good_landing
+    return length, bends, good_landing
 
 
-def soft_score(length: float, crossings: int, bends: int, diagonal: int,
+def soft_score(length: float, crossings: int, bends: int,
                good_landing: bool, tight: bool, aligned: bool) -> float:
     return (W_LENGTH * length
             + W_CROSSING * crossings
-            + W_BEND * bends
-            + W_DIAGONAL * diagonal
+            + (W_STRAIGHT if bends == 0 else W_EXTRA_BEND * (bends - 1))
             + (0.0 if good_landing else W_NOT_HORIZONTAL_LANDING)
             + (W_TIGHT if tight else 0.0)
             + (W_ALIGNED if aligned else 0.0))

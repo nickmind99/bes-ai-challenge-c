@@ -107,8 +107,9 @@ class Board:
         tree = cache[f"{which}_tree"]
         if tree is None:
             return []
-        return sorted({cache["ids"][i] for i in tree.query(geom, predicate="intersects")
-                       if cache["ids"][i] != exclude})
+        # within R.TOL, not exact contact: rounding in result.json must not create a touch
+        hits = tree.query(geom, predicate="dwithin", distance=R.TOL)
+        return sorted({cache["ids"][i] for i in hits if cache["ids"][i] != exclude})
 
     # ------------------------------------------------------------------ rule check
 
@@ -191,7 +192,7 @@ class Board:
 
         # soft rules
         side = res.side or "left"
-        length, bends, diagonal, good_landing = R.leader_shape_metrics(leader, side)
+        length, bends, good_landing = R.leader_shape_metrics(leader, side)
         crossing_owners = [o for o in self.static.owners_hit(trimmed, KIND_ELEMENT) if o != el.id]
         tight = bool(self.static.owners_hit(rect_geom.buffer(R.CLEARANCE, join_style="mitre"), KIND_ELEMENT))
         aligned_with = self._aligned_with(target, res.rect)
@@ -200,7 +201,7 @@ class Board:
             "bends": bends,
             "geometry_crossings": len(crossing_owners),
             "aligned_with": aligned_with,
-            "score": round(R.soft_score(length, len(crossing_owners), bends, diagonal,
+            "score": round(R.soft_score(length, len(crossing_owners), bends,
                                         good_landing, tight, bool(aligned_with)), 2),
         }
         if crossing_owners:
@@ -208,8 +209,8 @@ class Board:
                      f"{_fmt_owners(crossing_owners, self.static.category_of)}")
         if bends > 1:
             w.append(f"S3 leader has {bends} bends; one is usually enough")
-        if diagonal:
-            w.append(f"S3 leader has {diagonal} diagonal segment(s)")
+        if bends == 0:
+            w.append("S3 straight leader; an angled leader with a short landing reads better")
         if not good_landing:
             w.append("S4 last leader segment is not perpendicular to the tag side")
         if tight:
@@ -329,12 +330,16 @@ class Board:
         near = np.argsort(np.hypot(A[idx, 0] - S[idx, 0], A[idx, 1] - S[idx, 1]), kind="stable")[:max_rects]
         idx, boxes = idx[near], boxes[near]
 
-        # leaders: straight, plus one bend when not axis-aligned
+        # leaders: straight; with an offset also elbow and shoulder (angled + short landing)
         lead_rect, lead_pts = [], []
         for n, i in enumerate(idx):
             sd, start, end = side_arr[i], (S[i, 0], S[i, 1]), (A[i, 0], A[i, 1])
             axis = 1 if sd in ("left", "right") else 0
-            routes = ["straight"] if abs(end[axis] - start[axis]) <= R.TOL else ["straight", "elbow"]
+            routes = ["straight"]
+            if abs(end[axis] - start[axis]) > R.TOL:
+                routes.append("elbow")
+                if abs(end[1 - axis] - start[1 - axis]) > R.LANDING + R.TOL:
+                    routes.append("shoulder")
             for route in routes:
                 pts = R.build_leader(start, end, sd, route)
                 if len(pts) >= 2:
@@ -380,8 +385,8 @@ class Board:
 
         scores = np.full(len(lines), np.inf)
         for n in np.nonzero(valid)[0]:
-            length, bends, diagonal, landing = R.leader_shape_metrics(lead_pts[n], side_arr[idx[lead_rect[n]]])
-            scores[n] = R.soft_score(length, int(crossings[n]), bends, diagonal, landing,
+            length, bends, landing = R.leader_shape_metrics(lead_pts[n], side_arr[idx[lead_rect[n]]])
+            scores[n] = R.soft_score(length, int(crossings[n]), bends, landing,
                                      bool(tight[n]), bool(aligned[n]))
 
         results: List[CheckResult] = []
