@@ -36,16 +36,16 @@ Geometry: shapely STRtrees over drawing paths, fills, existing annotations and n
   bounding box, viewport bounds, nearby tag positions, neighbour anchors and placement options.
   No file contents, sheet names or project data. The agent only runs with `--allow-external-ai`.
 - Tokens and cost: counted from the provider's usage metadata and written to `<name>_report.json`.
-  About 1.6k input and 15 output tokens per call. At $0.40 / $1.60 per 1M tokens, one call costs about $0.0007.
+  About 1.8k input and 15 output tokens per call. At $0.40 / $1.60 per 1M tokens, one call costs about $0.0008.
 
 ## Results
 
 | snapshot | targets | placed | in columns | agent | fallback | moved neighbours | missing | LLM calls | tokens in / out | cost | runtime |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 03 | 259 | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-| 02 | 546 | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+| 03 | 259 | **259** | 150 | 108 | 0 | 1 | 0 | 108 | 194.9k / 1.5k | ~$0.08 | 111 s |
+| 02 | 546 | **482** | 159 | 309 | 0 | 14 | 64 | 310 | 568.6k / 4.4k | ~$0.23 | 545 s |
 
-(Numbers from `results/03_report.json` and `results/02_report.json` of the submitted run.)
+Model `openai:gpt-4.1-mini`. Numbers come from `03_report.json` and `02_report.json` of the submitted run. Total cost is about $0.31.
 
 Offline test with a fake model that fails every 3rd call: 03 got 259/259 tags in 43 s; 02 got 483/546 in 255 s.
 
@@ -53,12 +53,12 @@ Offline test with a fake model that fails every 3rd call: 03 got 259/259 tags in
 
 `python -m tagplacer validate <archive> <result.json>` loads the file as written (rounded
 coordinates), re-checks every tag against all rules with all other tags present and reports
-missing targets, hard-rule violations and soft-rule warnings. Result for both files: 0 format errors and
-0 hard-rule violations.
+missing targets, hard-rule violations and soft-rule warnings. Result for the submitted files: 03 has 259/259 tags and 02 has 482/546 tags. Both have 0 format errors and 0 hard-rule violations.
+Soft-rule warnings: S2 (leader crosses unrelated geometry) is reported for 185 tags in 03 and 308 in 02.
 
 ## Missing targets and limitations
 
-- 02: 63 of 546 elements have no tag. Each of them has a valid spot on an empty sheet, but
+- 02: 64 of 546 elements have no tag (ids listed in `02_report.json`). Each of them has a valid spot on an empty sheet, but
   the spots are taken by neighbours' tags in dense areas. Re-placing the tags within 30 mm, or also
   moving the column tags, did not help (481–483 placed).
 - Elements are placed greedily, one by one, so an early tag can take the only spot of a later one.
