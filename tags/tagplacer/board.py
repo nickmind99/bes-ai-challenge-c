@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 import shapely
@@ -20,6 +20,8 @@ from . import rules as R
 from .geometry import KIND_ELEMENT, KIND_EXISTING, StaticObstacles
 from .rules import Point, Rect
 from .snapshot import Challenge, Target
+
+ROOM_RADIUS = 30.0  # mm: make_room takes off the tags within this distance of the blocked element
 
 
 @dataclass
@@ -219,35 +221,59 @@ class Board:
         res.ok = not v
         return res
 
-    def _aligned_with(self, target: Target, rect: Rect) -> List[str]:
+    def _placed_near(self, target: Target, point: Point, radius: float) -> List[Tuple[float, str, Placement]]:
+        """Other tags in the target's viewport whose centre is within radius of point, nearest first."""
         out = []
-        cx, cy = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
         for pid, p in self.placements.items():
             if pid == target.id or self.targets[pid].viewport.id != target.viewport.id:
                 continue
-            px, py = (p.rect[0] + p.rect[2]) / 2, (p.rect[1] + p.rect[3]) / 2
-            if math.hypot(px - cx, py - cy) > R.ALIGN_RADIUS:
-                continue
-            if abs(p.rect[0] - rect[0]) <= R.ALIGN_TOL or abs(p.rect[2] - rect[2]) <= R.ALIGN_TOL:
-                out.append(pid)
-        return sorted(out)
+            dist = math.dist(((p.rect[0] + p.rect[2]) / 2, (p.rect[1] + p.rect[3]) / 2), point)
+            if dist <= radius:
+                out.append((dist, pid, p))
+        return sorted(out, key=lambda n: n[0])
+
+    def _aligned_with(self, target: Target, rect: Rect) -> List[str]:
+        centre = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
+        return sorted(pid for _, pid, p in self._placed_near(target, centre, R.ALIGN_RADIUS)
+                      if abs(p.rect[0] - rect[0]) <= R.ALIGN_TOL or abs(p.rect[2] - rect[2]) <= R.ALIGN_TOL)
 
     def place(self, target: Target, rect: Rect, leader: Sequence[Point]) -> CheckResult:
-        """Store the tag only if it passes every hard rule. Replaces the element's older tag."""
-        previous = self.placements.pop(target.id, None)
-        self._cache = None
+        """Store the tag only if it passes every hard rule. Replaces the element's older tag
+        (check() already ignores the element's own tag)."""
         res = self.check(target, rect, leader)
         if res.ok:
             self.placements[target.id] = Placement(target.id, res.rect, res.leader, res.side)
-        elif previous is not None:
-            self.placements[target.id] = previous
-        self._cache = None
+            self._cache = None
         return res
+
+    def place_best(self, target: Target) -> bool:
+        """Place the tag at the best valid spot near the element (the deterministic choice)."""
+        best = self.candidates(target, k=1)
+        return bool(best) and self.place(target, best[0].rect, best[0].leader).ok
 
     def remove(self, target_id: str) -> Optional[Placement]:
         """Take a tag off the board (returns it, or None)."""
         self._cache = None
         return self.placements.pop(target_id, None)
+
+    def make_room(self, target: Target, fixed: Set[str] = frozenset()) -> bool:
+        """For a target with no free spot: take off the tags around it (except `fixed` ones),
+        place this one first, then put the others back (old spot if still valid, else their
+        best new one). Everything is undone if any of them cannot be put back."""
+        removed = {pid: p for _, pid, p in self._placed_near(target, target.element.anchor, ROOM_RADIUS)
+                   if pid not in fixed}
+        for pid in removed:
+            del self.placements[pid]
+        self._cache = None
+
+        ok = self.place_best(target) and all(
+            self.place(self.targets[pid], old.rect, old.leader).ok or self.place_best(self.targets[pid])
+            for pid, old in removed.items())
+        if not ok:                                               # undo: the old tags were valid together
+            self.placements.pop(target.id, None)
+            self.placements.update(removed)
+            self._cache = None
+        return ok
 
     # ------------------------------------------------------------------ candidate search
 
@@ -406,15 +432,8 @@ class Board:
         bw, bh = max(xs) - min(xs), max(ys) - min(ys)
         shape = "vertical run" if bh > 2 * bw else "horizontal run" if bw > 2 * bh else "compact / diagonal"
         ax, ay = el.anchor
-        nearby = []
-        for pid, p in self.placements.items():
-            if pid == target.id or self.targets[pid].viewport.id != target.viewport.id:
-                continue
-            dist = math.hypot((p.rect[0] + p.rect[2]) / 2 - ax, (p.rect[1] + p.rect[3]) / 2 - ay)
-            if dist <= radius:
-                nearby.append((dist, {"target": pid, "position": [round(p.rect[0], 3), round(p.rect[1], 3)],
-                                      "attach_side": p.side}))
-        nearby.sort(key=lambda t: t[0])
+        nearby = [{"target": pid, "position": [round(p.rect[0], 3), round(p.rect[1], 3)], "attach_side": p.side}
+                  for _, pid, p in self._placed_near(target, el.anchor, radius)]
         # elements nearby that still need a tag: their order and the space they will need
         neighbours = []
         for t in self.targets.values():
@@ -433,6 +452,6 @@ class Board:
             "element_bbox": [round(min(xs), 3), round(min(ys), 3), round(max(xs), 3), round(max(ys), 3)],
             "element_shape": shape,
             "viewport": {"id": target.viewport.id, "bounds": [round(v, 3) for v in target.viewport.bounds]},
-            "nearby_tags": [n for _, n in nearby[:10]],
+            "nearby_tags": nearby[:10],
             "untagged_neighbours": [n for _, n in neighbours[:10]],
         }

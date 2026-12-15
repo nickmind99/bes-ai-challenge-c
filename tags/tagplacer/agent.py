@@ -100,7 +100,7 @@ class TagAgent:
                     break
             else:
                 out.note = f"rejected {self.max_attempts} times"
-        except Exception as exc:  # API error etc.: report it and go on with the next element
+        except Exception as exc:  # API error etc.: the pipeline's fallback places the tag
             out.note = f"{type(exc).__name__}: {str(exc)[:200]}"
 
         out.placed = target.id in self.board.placements
