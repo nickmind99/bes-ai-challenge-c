@@ -18,34 +18,31 @@ from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from .board import Board
+from .rules import RULES
 from .snapshot import Target
 from .tools import make_place_tool
 
 DEFAULT_MODEL = "openai:gpt-4.1-mini"
 
-SYSTEM_PROMPT = """You place annotation tags on an engineering drawing (MEP plan exported from Revit).
+SYSTEM_PROMPT = f"""You place annotation tags on an engineering drawing (MEP plan exported from Revit).
 
 Coordinates are sheet millimetres, X to the right, Y up. A tag is a rectangle of fixed
 size; position = its lower-left corner. A leader is a line from the element's anchor to
 the midpoint of one tag side.
 
 You handle exactly one element per conversation. The user message gives the element
-(target info) and options: valid placements already checked by code, lower score is better.
+(target_info) and options: valid placements already checked by code, lower score is better.
+Bundles of parallel elements already got ordered tag columns from code.
 
-Hard rules are enforced by place_tag (it rejects anything invalid and tells you why):
-the tag stays inside the element's viewport, never touches drawing geometry or other
-tags, the leader starts on the anchor, ends at a tag side midpoint, stays in the
-viewport and never crosses another leader or passes through another tag.
+{RULES}
 
-What you decide is readability:
-- keep the tag close to its element
-- avoid leaders crossing unrelated geometry when an alternative exists
-- an angled leader with one bend and a short horizontal landing into a left/right side
-  (route 'shoulder') reads best; avoid straight leaders
-- line tags up with nearby_tags (same left or right edge, rows one tag height + 0.5 mm
-  apart) so parallel runs get a tidy column in the same order as the elements
-- untagged_neighbours will be tagged after you: keep the order of their anchors and
-  leave them room, do not take the only free spot next to them
+place_tag checks every rule: it rejects a placement that breaks a hard rule and tells you
+why; soft rules come back as warnings and the score. Hard rules are never negotiable;
+use the soft rules to choose the most readable placement:
+- route 'shoulder' (angled + short horizontal landing into a left/right side) reads best
+- line up with nearby_tags (same left or right edge, rows one tag height + 0.5 mm apart),
+  keeping the same order as the elements
+- untagged_neighbours will be tagged after you: leave them room
 
 Answer with exactly one place_tag call: place_tag(option=n), or your own x, y, attach_side
 when you can do better (e.g. aligning with nearby_tags). If it is rejected, fix it and call

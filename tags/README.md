@@ -3,18 +3,20 @@
 Automatic tag placement for BES AI Challenge snapshot archives.
 
 Pipeline:
-1. **Deterministic** – read the archive and select the elements that need a tag
-   (`source == "host"`, category enabled, not already tagged).
-2. **Agent** (any LangChain chat model) – for each element Python prepares the element
-   description and pre-validated placement options; the model answers with one `place_tag`
-   call. A deterministic rule check runs inside `place_tag` and rejects any placement that
-   breaks a hard rule, returning the violations so the model can retry (max 3 tries).
-   Viewports run in parallel; inside a viewport elements go one by one.
-3. Write `result.json` and a report with token usage (cost = tokens x the provider's prices).
+1. **Code** – select the elements that need a tag (`source == "host"`, category enabled, not already tagged).
+2. **Code** – bundles of neighbouring parallel elements get an ordered column of tags.
+3. **Agent** (any LangChain chat model) – for every other element the model picks one of the
+   pre-checked options or its own spot through the `place_tag` tool. The tool checks every rule
+   and rejects invalid placements (max 3 tries). If the model fails, code places the best valid spot.
+   Viewports run in parallel.
+4. **Code** – an element left without a spot gets room by moving the tags around it.
+
+The rule list is in `tagplacer/rules.py` (`RULES`). It goes into the agent's system prompt and every
+rule is checked by `Board.check`. The approach and the results are described in [REPORT.md](REPORT.md).
 
 ## Setup
 
-Requires Python 3.9+ and an API key for the chosen LLM provider.
+Python 3.9+.
 
 ```sh
 python3 -m venv .venv
@@ -23,19 +25,20 @@ python3 -m venv .venv
 
 ## Usage
 
-Run from the `tags/` directory:
+Run from the `tags/` directory.
 
 ```sh
-# Summarise an archive and count its tag targets
+# Archive summary and the number of tag targets
 ../.venv/bin/python -m tagplacer info ../data/snapshots/03_snapshot.zip
 
-# Place tags (sends drawing coordinates to the AI provider - only with authorisation).
-# The key comes from the provider's environment variable.
+# Place tags -> ../results/03_result.json + 03_report.json (tokens, runtime, missing).
+# Sends drawing coordinates to the AI provider: run only with authorisation.
 export OPENAI_API_KEY=...           # default model openai:gpt-4.1-mini
-../.venv/bin/python -m tagplacer place ../samples/quick-start.zip --allow-external-ai
+../.venv/bin/python -m tagplacer place ../data/snapshots/03_snapshot.zip --allow-external-ai
 
-# Another provider: install its LangChain package and pass --model provider:model
-../.venv/bin/pip install langchain-anthropic
-export ANTHROPIC_API_KEY=...
-../.venv/bin/python -m tagplacer place ../samples/quick-start.zip --allow-external-ai --model anthropic:claude-opus-5-5
+# Re-check a result against every rule (no AI)
+../.venv/bin/python -m tagplacer validate ../data/snapshots/03_snapshot.zip ../results/03_result.json
 ```
+
+Another provider: install its LangChain package and set its key, e.g.
+`pip install langchain-anthropic`, `export ANTHROPIC_API_KEY=...`, `--model anthropic:claude-sonnet-5-5`.

@@ -1,11 +1,20 @@
-"""Placement rules: constants, tag/leader construction and soft-quality scoring.
+"""Placement rules: the rule list, constants, tag/leader construction and soft-quality scoring.
 
-HARD rules (a placement that breaks one is rejected by Board.check):
-  H1  tag keeps its configured width x height (we always build it from settings)
+RULES is the single list of rules: it goes into the agent's system prompt and every rule is
+checked by Board.check (hard -> violations, the placement is rejected; soft -> warnings + score).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import List, Optional, Sequence, Tuple
+
+RULES = """HARD rules (a placement that breaks one is rejected):
+  H1  tag keeps its configured width x height
   H2  tag rectangle completely inside its target viewport and inside the sheet
   H3  tag does not touch drawing geometry (paths and fills, any category, own element too)
   H4  tag does not touch existing annotations
-  H5  tag keeps a minimum gap to other new tags
+  H5  tag keeps a gap of more than 0.5 mm to other new tags
   H6  leader has 2..32 finite points, no zero-length segment, no self-intersection
   H7  leader starts at the anchor or on an allowed anchor segment
   H8  leader ends at the midpoint of a side of its own tag and never enters the tag
@@ -13,19 +22,14 @@ HARD rules (a placement that breaks one is rejected by Board.check):
   H10 leader does not cross or touch another leader (new or existing)
   H11 leader does not pass through another tag body; no other leader passes through this tag
 
-SOFT rules (scored, reported as warnings, never block a placement):
+SOFT rules (scored, reported as warnings, lower score is better):
   S1  short leader
-  S2  few crossings of unrelated drawing geometry
-  S3  angled leader with a short landing (one bend); a straight leader reads worse
-  S4  horizontal landing into a left/right tag side
-  S5  some clearance between the tag and drawing geometry
-  S6  alignment with nearby tags (shared left or right edge -> tidy columns)
-"""
+  S2  leader avoids crossing unrelated drawing geometry
+  S3  angled leader with one bend and a short landing; a straight leader reads worse
+  S4  last leader segment perpendicular to the tag side (horizontal into left/right)
+  S5  some clearance (0.5 mm) between the tag and drawing geometry
+  S6  tags line up with nearby tags (shared left or right edge -> tidy columns)"""
 
-from __future__ import annotations
-
-import math
-from typing import List, Optional, Sequence, Tuple
 
 Point = Tuple[float, float]
 Rect = Tuple[float, float, float, float]  # x0, y0, x1, y1

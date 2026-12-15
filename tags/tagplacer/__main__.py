@@ -65,6 +65,16 @@ def cmd_place(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_validate(args: argparse.Namespace) -> int:
+    import json
+
+    from .validate import validate
+
+    report = validate(load_challenge(args.archive), json.loads(Path(args.result).read_text()))
+    print(json.dumps(report, indent=2))
+    return 0 if not report["format_errors"] and not report["hard_rule_violations"] else 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="tagplacer", description="Automatic tag placement")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +92,11 @@ def main(argv=None) -> int:
                          help=f"LangChain model 'provider:model' (default {DEFAULT_MODEL}), "
                               "e.g. openai:gpt-4.1, google_genai:gemini-2.5-pro, ollama:llama3.1")
     p_place.set_defaults(func=cmd_place)
+
+    p_val = sub.add_parser("validate", help="re-check a result.json against every rule (no AI)")
+    p_val.add_argument("archive", help="path to the snapshot ZIP the result was made for")
+    p_val.add_argument("result", help="path to result.json")
+    p_val.set_defaults(func=cmd_validate)
 
     args = parser.parse_args(argv)
     return args.func(args)
